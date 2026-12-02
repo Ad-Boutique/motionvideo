@@ -50,7 +50,7 @@ const cloudInfo = buildCloudIntegrationInfo({
   authMode: 'oidc',
   oauth2Enabled: true,
   patEnabled: true,
-  tools: ['openmotion_game_catalog', 'openmotion_game_asset_search'],
+  tools: ['opendesign_catalog'],
 });
 
 const sampleOfficialTemplate: GameCardWithMeta = {
@@ -182,7 +182,7 @@ describe('OpenGame Stage 1 — Cursor HTTP fix & client prompt builders', () => 
       locale: 'en',
     });
     expect(text).toContain('stack-tower');
-    expect(text).toContain('openmotion_game_catalog');
+    expect(text).toContain('opendesign_catalog(kind="templates", action="get"');
     expect(text).toContain('Add cyberpunk neon combo trail');
     expect(text).toContain('https://preview.example.test/install.md');
   });
@@ -200,7 +200,7 @@ describe('OpenGame Stage 1 — Cursor HTTP fix & client prompt builders', () => 
     expect(text).toContain('IndieCreator');
     expect(text).toContain('严禁抓取、反编译、复制或复用原外部网页的任何源码');
     expect(text).toContain('Make it 9:16 portrait');
-    expect(text).toContain('openmotion://workflow/game/start');
+    expect(text).toContain('opendesign://workflow/game/start');
   });
 
   it('builds New Game and Connect prompts using dynamic origin without hardcoded production domain', () => {
@@ -227,7 +227,7 @@ describe('OpenGame Stage 1 — Cursor HTTP fix & client prompt builders', () => 
       locale: 'en',
     });
     expect(newGame).toContain('Playable Ad');
-    expect(newGame).toContain('openmotion://workflow/game/start');
+    expect(newGame).toContain('opendesign://workflow/game/start');
   });
 });
 
