@@ -322,7 +322,7 @@ export function ApplicationAccountMenu({ settings, openSettings, trackingPage }:
           ) : (
             <MenuItem
               onClick={() => {
-                const loginUrl = buildLoginUrl();
+                const loginUrl = buildLoginUrl(undefined, { hookId: 'header_signin' });
                 if (isDesktopApp()) {
                   void startDesktopBrowserLogin({ loginUrl });
                   return;

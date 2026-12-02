@@ -34,12 +34,20 @@ import {
   communityGames,
   isListedGameTemplate,
   isTopEarningGame,
+  setRuntimeGamePlayOrigin,
   TOP_EARNING_TAG,
   type GameCardWithMeta,
 } from './gameCatalog';
 import { GameLeaderboards } from './GameLeaderboards';
 import { GameStudio } from './GameStudio';
-import { reportOpenGameMcpGuideClick } from './gameTracking';
+import {
+  reportGameActionResult,
+  reportGameDetailRemixClick,
+  reportGameDetailView,
+  reportGameMarketCardClick,
+  reportGameSearchResult,
+  reportOpenGameMcpGuideClick,
+} from './gameTracking';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -127,6 +135,7 @@ afterEach(() => {
   host.remove();
   document.body.innerHTML = '';
   document.head.querySelector('meta[name="openmotion-game-play-origin"]')?.remove();
+  setRuntimeGamePlayOrigin(null);
   setCloudFeatureOverridesForTest(null);
   setCachedCloudDisklessMode(null);
   history.replaceState(null, '', '/');
@@ -949,5 +958,219 @@ describe('OpenGame Stage 1 — Analytics Schema & Domain Hygiene', () => {
     const communityRow = newRows.find(row => row.textContent?.includes('Neon Drift Runner'));
     expect(officialRow?.querySelector('.om-game-board-author')?.textContent?.trim()).toBe('Official template');
     expect(communityRow?.querySelector('.om-game-board-author')?.textContent?.trim()).toBe('IndieCreator');
+  });
+
+  it('emits valid #supply funnel and search/action events allowed in cloud tracking', () => {
+    const sent: Array<{ event: string; properties: Record<string, unknown> }> = [];
+    vi.spyOn(reporting, 'send').mockImplementation(((event: string, properties: Record<string, unknown>) => {
+      sent.push({ event, properties });
+    }) as typeof reporting.send);
+
+    reportGameMarketCardClick(sampleOfficialTemplate);
+    reportGameDetailView(sampleOfficialTemplate);
+    reportGameDetailRemixClick(sampleOfficialTemplate);
+    reportGameSearchResult('  tower defense  ', 0);
+    reportGameActionResult({ action: 'play', outcome: 'success', game: sampleOfficialTemplate });
+    reportGameActionResult({ action: 'copy_instruction', outcome: 'success', game: sampleCommunityGame });
+
+    expect(sent.map((entry) => entry.event)).toEqual([
+      'ui_click',
+      'surface_view',
+      'ui_click',
+      'game_search_result',
+      'game_action_result',
+      'game_action_result',
+    ]);
+    for (const entry of sent) {
+      expect(validProperties(studioEvents, entry.event, entry.properties), `${entry.event} ${JSON.stringify(entry.properties)}`).toBe(true);
+      expect(CLOUD_ALLOWED_STUDIO_EVENTS.has(entry.event), `${entry.event} should be allowed in cloud tracking`).toBe(true);
+      expect(entry.properties.product_surface).toBe('opengame');
+    }
+    expect(sent[3]!.properties).toMatchObject({
+      search_keyword: 'tower defense',
+      query_length: 13,
+      result_count: 0,
+      outcome: 'success',
+    });
+    expect(sent[4]!.properties).toMatchObject({
+      action: 'play',
+      outcome: 'success',
+      game_id: 'stack-tower',
+      game_source: 'template',
+      game_genre: 'arcade',
+    });
+    expect(sent[5]!.properties).toMatchObject({
+      action: 'copy_instruction',
+      outcome: 'success',
+      game_id: 'community-neon-drift',
+      game_source: 'external',
+      game_genre: 'racing',
+    });
+  });
+
+  it('does not record play success on cross-origin 404 error-page iframe loads or same-origin 404 responses, and gates cross-origin success on verified game-ready postMessage', async () => {
+    const sent: Array<{ event: string; properties: Record<string, unknown> }> = [];
+    vi.spyOn(reporting, 'send').mockImplementation(((event: string, properties: Record<string, unknown>) => {
+      sent.push({ event, properties });
+    }) as typeof reporting.send);
+
+    // 1. Cross-origin static play host returning a 404 HTML error page still fires iframe load.
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      if (input.includes('/motion-api/games')) {
+        return Response.json({
+          games: [sampleOfficialTemplate],
+          playOrigin: 'https://play.example.test',
+        });
+      }
+      if (input.includes('https://play.example.test/')) {
+        return new Response('<html><body>404 Not Found</body></html>', { status: 404, headers: { 'content-type': 'text/html' } });
+      }
+      return Response.json(cloudInfo);
+    }));
+
+    history.replaceState(null, '', '/?game=stack-tower');
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <GameStudio
+            onExplore={vi.fn()}
+            onOpenMcp={vi.fn()}
+            onOpenAccountTokens={vi.fn()}
+            onOpenSuperAgent={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+    await flush();
+
+    const iframe = document.querySelector<HTMLIFrameElement>('iframe[title="Stack Tower"]');
+    expect(iframe).not.toBeNull();
+    expect(iframe!.src).toBe('https://play.example.test/games/stack-tower/index.html');
+
+    await act(async () => {
+      iframe!.dispatchEvent(new Event('load'));
+    });
+    await flush();
+
+    const playEvents = () => sent.filter((entry) => entry.event === 'game_action_result' && entry.properties.action === 'play');
+    expect(playEvents().map((entry) => entry.properties.outcome)).toEqual(['unknown']);
+
+    // Untrusted origin or wrong source must NOT promote to play success.
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: 'https://evil.example.test',
+        source: iframe!.contentWindow,
+        data: { type: 'openmotion:game-ready' },
+      }));
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: 'https://play.example.test',
+        source: window,
+        data: { type: 'openmotion:game-ready' },
+      }));
+    });
+    expect(playEvents().map((entry) => entry.properties.outcome)).toEqual(['unknown']);
+
+    // Verified ready signal from the exact iframe window & expected origin records play success once.
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: 'https://play.example.test',
+        source: iframe!.contentWindow,
+        data: { type: 'openmotion:game-ready' },
+      }));
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: 'https://play.example.test',
+        source: iframe!.contentWindow,
+        data: { type: 'openmotion:game-ready' },
+      }));
+    });
+    expect(playEvents().map((entry) => entry.properties.outcome)).toEqual(['unknown', 'success']);
+
+    // 2. Same-origin playable URL returning HTTP 404 must record play failure (never success).
+    sent.length = 0;
+    setRuntimeGamePlayOrigin(null);
+    act(() => root!.unmount());
+    root = createRoot(host);
+    const sameOriginTemplate: GameCardWithMeta = {
+      ...sampleOfficialTemplate,
+      id: 'missing-template',
+      title: 'Missing Template',
+      playUrl: '/api/games/missing-template/play/',
+    };
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      if (input.endsWith('/motion-api/games')) {
+        return Response.json({ games: [sameOriginTemplate], playOrigin: null });
+      }
+      if (input.includes('/motion-api/games/missing-template/play/')) {
+        return new Response('Not Found', { status: 404, headers: { 'content-type': 'text/html' } });
+      }
+      return Response.json(cloudInfo);
+    }));
+    history.replaceState(null, '', '/?game=missing-template');
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <GameStudio
+            onExplore={vi.fn()}
+            onOpenMcp={vi.fn()}
+            onOpenAccountTokens={vi.fn()}
+            onOpenSuperAgent={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+    await flush();
+
+    const sameOriginFrame = document.querySelector<HTMLIFrameElement>('iframe[title="Missing Template"]');
+    expect(sameOriginFrame).not.toBeNull();
+    await act(async () => {
+      sameOriginFrame!.dispatchEvent(new Event('load'));
+    });
+    await flush();
+
+    expect(playEvents().map((entry) => entry.properties.outcome)).toEqual(['failure']);
+    for (const entry of playEvents()) {
+      expect(validProperties(studioEvents, entry.event, entry.properties)).toBe(true);
+    }
+
+    // 3. If verified openmotion:game-ready arrives BEFORE iframe load, onLoad must not emit a trailing 'unknown'.
+    sent.length = 0;
+    act(() => root!.unmount());
+    root = createRoot(host);
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      if (input.includes('/motion-api/games')) {
+        return Response.json({
+          games: [sampleOfficialTemplate],
+          playOrigin: 'https://play.example.test',
+        });
+      }
+      return Response.json(cloudInfo);
+    }));
+    history.replaceState(null, '', '/?game=stack-tower');
+    await act(async () => {
+      root!.render(
+        <I18nProvider initialLocale="en">
+          <GameStudio
+            onExplore={vi.fn()}
+            onOpenMcp={vi.fn()}
+            onOpenAccountTokens={vi.fn()}
+            onOpenSuperAgent={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+    await flush();
+
+    const readyFirstFrame = document.querySelector<HTMLIFrameElement>('iframe[title="Stack Tower"]');
+    expect(readyFirstFrame).not.toBeNull();
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: 'https://play.example.test',
+        source: readyFirstFrame!.contentWindow,
+        data: { type: 'openmotion:game-ready' },
+      }));
+      readyFirstFrame!.dispatchEvent(new Event('load'));
+    });
+    await flush();
+    expect(playEvents().map((entry) => entry.properties.outcome)).toEqual(['success']);
   });
 });
