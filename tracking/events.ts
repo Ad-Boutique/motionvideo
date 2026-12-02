@@ -61,7 +61,7 @@ const modelHub = { hub_id: 'slug', hub_video_id: 'slug', signed_in: 'boolean' } 
 // A site campaign shown in the application chrome. entry_id is the od_entry_id placed on the Pricing link of that click,
 // so the click joins the Pricing visit and payment the website attributes to it.
 const entitlementHookIds = ENTITLEMENT_HOOK_IDS;
-const entitlementGateReasons = ['guest_signin', 'plan_locked', 'insufficient_credits', 'quota_exhausted', 'resolution_locked', 'session_expired', 'resumed_after_signin', 'other'] as const;
+const entitlementGateReasons = ['guest_signin', 'plan_locked', 'insufficient_credits', 'quota_exhausted', 'resolution_locked', 'session_expired', 'other'] as const;
 const entitlementAttribution = {
   gate_reason: entitlementGateReasons,
   user_plan: 'code',
@@ -71,8 +71,7 @@ const entitlementAttribution = {
   model_provider: 'slug',
   model_id: 'code',
 } as const;
-// `destination` tells whether an upgrade click opened the console plans dialog or the website Pricing page.
-const campaign = { campaign_id: ['black_friday_2026'], entry_id: 'uuid', hook_id: entitlementHookIds, destination: ['amr_plans', 'landing_pricing'] } as const;
+const campaign = { campaign_id: ['black_friday_2026'], entry_id: 'uuid', hook_id: entitlementHookIds } as const;
 // Workspace assets: which shelf the library shows and what kind of media an action is about.
 const assetKind = ['all', 'image', 'video', 'audio', 'trash'] as const;
 const modality = ['image', 'video', 'audio'] as const;
@@ -143,13 +142,6 @@ export const omEvents = {
     last_stage: accountStages, last_result: ['started', 'success', 'failed'], error_kind: accountErrorKinds, browser_opened: 'boolean',
     receipt: ['accepted', 'rejected'], exit_code: 'integer', duration_ms: 'integer', prepare_ms: 'integer', link_ms: 'integer', approved_ms: 'integer' },
     required: ['attempt_id', 'outcome', 'connector_version', 'resumed', 'duration_ms'] },
-  // The upgrade step continued after a guest signed in from an upgrade surface on a Free or Go account: the OpenDesign
-  // plans dialog opened directly (`plans_dialog`), or the in-app upgrade modal when the dialog could not open. entry_id
-  // is the od_entry_id of the original upgrade click when known, so sign-in -> plans dialog -> checkout joins one entry.
-  upgrade_resume_open: { producers: ['studio'], fields: { page_name: ['studio'], hook_id: entitlementHookIds, entry_id: 'uuid',
-    destination: ['plans_dialog', 'upgrade_modal'], delivery: ['same_tab', 'external', 'new_tab', 'popup_blocked', 'unavailable'],
-    billing_interval: ['monthly'], ...entitlementAttribution },
-    required: ['hook_id', 'destination', 'delivery'] },
   entitlement_refresh_result: { producers: ['studio'], fields: { outcome: ['success', 'failure'], hook_id: entitlementHookIds, entry_id: 'uuid', plan_before: 'code', plan_after: 'code', ...entitlementAttribution },
     required: ['outcome'] },
   work_generation_stage: { producers: ['mcp', 'worker'], fields: {

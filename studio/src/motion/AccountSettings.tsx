@@ -18,9 +18,8 @@ import { notifyProvidersChanged } from './useProviderDirectory';
 import { clearPrivateSwrCache, setPrivateSwrIdentity } from './swrCache';
 import { markAuthenticatedSession } from './authRecoveryStore';
 import { activeAccountOffer, buildSubscriptionUrl, DEFAULT_CONSOLE_URL, MULTIMODAL_CAPABILITIES, subscriptionEntryId } from './accountOffer';
-import { BLACK_FRIDAY_CAMPAIGN, blackFridayActive, upgradeDestination, useBlackFridayActive } from './campaignAttribution';
+import { BLACK_FRIDAY_CAMPAIGN, blackFridayActive, useBlackFridayActive } from './campaignAttribution';
 import { suppressOneTapAfterConfirmedLogout } from './googleOneTap';
-import { clearUpgradeIntent, isAgentMediaUpgradeEntry, rememberUpgradeIntent } from './upgradeResume';
 import { ModelAvatar, SettingsError, SettingsLoading } from './settingsPrimitives';
 import offerStyles from './GenerationOffer.module.css';
 import { useShownStudioTheme } from '../utils/studioTheme';
@@ -194,16 +193,6 @@ export function buildLoginUrl(returnTo?: string, attribution?: { hookId?: string
     ?? (typeof window !== 'undefined' && !isBrowserTrackingSuppressed() ? getBrowserTrackingDeviceId() : undefined);
   if (deviceId) params.set('device_id', deviceId);
   return `/auth/login?${params.toString()}`;
-}
-
-/**
- * Login address for a plain sign-in (header menu, template use, assets, history, session recovery). Starting one forgets
- * any upgrade intent saved by an earlier upgrade click, so this sign-in never reopens the plans dialog or upgrade modal.
- * Upgrade surfaces save their intent with `rememberUpgradeIntent` and use `buildLoginUrl` directly.
- */
-export function plainSignInUrl(returnTo?: string): string {
-  clearUpgradeIntent();
-  return buildLoginUrl(returnTo);
 }
 
 export function upgradePlan(account: CloudAccountSummary | null | undefined): 'free' | 'go' | undefined {
@@ -577,7 +566,6 @@ export function AccountSettings({ subscription = false, openProviders }: { subsc
       tracking.reportSettingsClick('account', element, {
         ...(entryId ? { entry_id: entryId } : {}),
         ...(element === 'view_plans' && blackFridayActive() ? { campaign_id: BLACK_FRIDAY_CAMPAIGN } : {}),
-        destination: upgradeDestination(targetUrl),
       });
       if (isDesktopApp() && (event.button === 0 || event.button === 1)) {
         event.preventDefault();
@@ -598,10 +586,6 @@ export function AccountSettings({ subscription = false, openProviders }: { subsc
 
   function signInWithOidc() {
     tracking.reportSettingsClick('account', 'sign_in');
-    // Opened by an Agent media gate (signed out / Free / Go): media needs Plus, so keep the upgrade step for after sign-in.
-    // Any other settings sign-in is a plain sign-in and forgets an earlier upgrade intent.
-    if (isAgentMediaUpgradeEntry(tracking.settingsEntryFrom())) rememberUpgradeIntent('agent_media_gate', { gateReason: 'guest_signin' });
-    else clearUpgradeIntent();
     const loginUrl = buildLoginUrl();
     if (isDesktopApp()) {
       void startDesktopBrowserLogin({ loginUrl }).then(result => {
@@ -621,7 +605,6 @@ export function AccountSettings({ subscription = false, openProviders }: { subsc
       const response = await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' });
       if (!response.ok) throw new Error(t('Could not sign out'));
       suppressOneTapAfterConfirmedLogout();
-      clearUpgradeIntent();
       markAuthenticatedSession(false);
       clearPrivateSwrCache();
       resetMotionTrackingIdentity();

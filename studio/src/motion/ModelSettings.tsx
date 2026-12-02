@@ -6,7 +6,6 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { useToast } from '../hooks/useToast';
 import { StudioToastViewport } from '../components/StudioToastViewport';
 import { activeAccountOffer, buildSubscriptionUrl, MULTIMODAL_CAPABILITIES, subscriptionEntryId } from './accountOffer';
-import { upgradeDestination } from './campaignAttribution';
 import { gatewayRequest, type CloudApiError } from './gatewayClient';
 import * as tracking from './pageTracking';
 import { notifyProvidersChanged, useProviderDirectory, type CloudProviderDirectory } from './useProviderDirectory';
@@ -18,7 +17,6 @@ import { buildLoginUrl, useAccountSummary } from './AccountSettings';
 import { hasEntitlementModalListeners, openEntitlementModal, useCloudWebMode } from './entitlementModalBus';
 import { useOptionalWorkspaceChrome } from './WorkspaceChromeContext';
 import { isDesktopApp, startDesktopBrowserLogin } from '../utils/platformHost';
-import { clearUpgradeIntent, isAgentMediaUpgradeEntry, rememberUpgradeIntent } from './upgradeResume';
 
 export { kindLabels, modelKindLabel } from './ModelEditor';
 
@@ -179,21 +177,14 @@ export function ModelSettingsSignInGuide({ openAccount }: { openAccount?: () => 
   const { t } = useI18n();
   const cloudWeb = useCloudWebMode();
   const startSignIn = () => {
-    // Reached from an Agent media gate: media needs Plus, so this sign-in keeps the upgrade step for afterwards.
-    const agentMedia = isAgentMediaUpgradeEntry(tracking.settingsEntryFrom());
     if (cloudWeb && !isDesktopApp() && hasEntitlementModalListeners()) {
-      openEntitlementModal(agentMedia
-        ? { mode: 'guest', hookId: 'agent_media_gate', attribution: { gateReason: 'guest_signin' } }
-        : { mode: 'guest', hookId: 'settings_signin' });
+      openEntitlementModal({ mode: 'guest', hookId: 'settings_signin' });
       return;
     }
     if (openAccount) {
       openAccount();
       return;
     }
-    // A plain sign-in forgets an earlier upgrade intent (e.g. from Pricing) instead of inheriting it.
-    if (agentMedia) rememberUpgradeIntent('agent_media_gate', { gateReason: 'guest_signin' });
-    else clearUpgradeIntent();
     const loginUrl = buildLoginUrl();
     if (isDesktopApp()) {
       void startDesktopBrowserLogin({ loginUrl });
@@ -262,7 +253,7 @@ function EmptyModelCatalogCard({
       event.currentTarget.href = buildSubscriptionUrl(consoleUrl, 'openmotion_manage_subscription');
     }
     const entryId = subscriptionEntryId(event.currentTarget.href);
-    tracking.reportSettingsClick('provider_detail', 'view_plans', { ...(entryId ? { entry_id: entryId } : {}), destination: upgradeDestination(event.currentTarget.href) });
+    tracking.reportSettingsClick('provider_detail', 'view_plans', entryId ? { entry_id: entryId } : {});
   };
   return (
     <section className="om-card om-plan-guide" data-empty-models="true">

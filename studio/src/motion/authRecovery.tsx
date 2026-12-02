@@ -4,9 +4,8 @@ import { RemixIcon } from '../icons/RemixIcons';
 import { useI18n } from '../i18n/I18n';
 import { isDesktopApp, startDesktopBrowserLogin } from '../utils/platformHost';
 import { WORKSPACE_LOCATION_CHANGED } from '../utils/workspaceHistory';
-import { plainSignInUrl } from './AccountSettings';
+import { buildLoginUrl } from './AccountSettings';
 import * as tracking from './pageTracking';
-import { clearUpgradeIntent } from './upgradeResume';
 import {
   AUTH_PENDING_DRAFT_CHANGED_EVENT,
   AUTH_RECOVERY_EVENT,
@@ -58,8 +57,6 @@ export function AuthRecoveryNotice({
 
   useEffect(() => {
     if (consumeAuthCancelledFromUrl()) {
-      // The guest declined to sign in, so the upgrade step saved for after sign-in no longer applies.
-      clearUpgradeIntent();
       tracking.reportSettingsClick('account', 'cancel_sign_in');
       setRecovery(null);
       setPendingDraft(readAuthPendingDraft());
@@ -114,7 +111,7 @@ export function AuthRecoveryNotice({
         projectId: pendingDraft?.projectId,
       });
     }
-    const url = plainSignInUrl(targetReturnTo);
+    const url = buildLoginUrl(targetReturnTo);
     if (onLoginNavigate) {
       onLoginNavigate(url);
     } else if (isDesktopApp()) {
